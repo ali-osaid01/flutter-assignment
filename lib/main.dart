@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'controllers/auth_controller.dart';
+import 'controllers/course_controller.dart';
 import 'screens/login_screen.dart';
 import 'screens/dashboard_screen.dart';
 
@@ -18,8 +19,11 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ChangeNotifierProvider.value(
-      value: authController,
+    return MultiProvider(
+      providers: [
+        ChangeNotifierProvider.value(value: authController),
+        ChangeNotifierProvider(create: (_) => CourseController()),
+      ],
       child: MaterialApp(
         title: 'Student App',
         debugShowCheckedModeBanner: false,
