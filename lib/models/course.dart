@@ -12,22 +12,31 @@ class Course {
   });
 
   factory Course.fromJson(Map<String, dynamic> json) => Course(
-        id: json['id'] as int,
-        userId: json['userId'] as int,
-        title: json['title'] as String,
-        body: json['body'] as String,
-      );
+    id: _asInt(json['id']),
+    userId: _asInt(json['userId']),
+    title: json['title'] as String? ?? '',
+    body: json['body'] as String? ?? '',
+  );
 
   Map<String, dynamic> toJson() => {
-        'userId': userId,
-        'title': title,
-        'body': body,
-      };
+    'id': id,
+    'userId': userId,
+    'title': title,
+    'body': body,
+  };
 
-  Course copyWith({int? id, int? userId, String? title, String? body}) => Course(
+  Course copyWith({int? id, int? userId, String? title, String? body}) =>
+      Course(
         id: id ?? this.id,
         userId: userId ?? this.userId,
         title: title ?? this.title,
         body: body ?? this.body,
       );
+
+  static int _asInt(Object? value) {
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    if (value is String) return int.tryParse(value) ?? 0;
+    return 0;
+  }
 }

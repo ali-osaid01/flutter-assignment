@@ -14,6 +14,8 @@ class CourseListScreen extends StatefulWidget {
 }
 
 class _CourseListScreenState extends State<CourseListScreen> {
+  final _searchController = TextEditingController();
+
   static const _cardColors = [
     Color(0xFF1565C0),
     Color(0xFF0277BD),
@@ -22,28 +24,35 @@ class _CourseListScreenState extends State<CourseListScreen> {
     Color(0xFF6A1B9A),
   ];
 
-  Color _courseColor(Course course) => _cardColors[course.userId % _cardColors.length];
+  Color _courseColor(Course course) =>
+      _cardColors[course.userId % _cardColors.length];
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<CourseController>().loadCourses();
+      final controller = context.read<CourseController>();
+      _searchController.text = controller.searchQuery;
+      controller.loadCourses();
     });
   }
 
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
   Future<void> _openAdd() async {
-    final refreshed = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(builder: (_) => const AddCourseScreen()),
-    );
-    if (refreshed == true && mounted) setState(() {});
+    await Navigator.of(
+      context,
+    ).push<bool>(MaterialPageRoute(builder: (_) => const AddCourseScreen()));
   }
 
   Future<void> _openEdit(Course course) async {
-    final refreshed = await Navigator.of(context).push<bool>(
+    await Navigator.of(context).push<bool>(
       MaterialPageRoute(builder: (_) => EditCourseScreen(course: course)),
     );
-    if (refreshed == true && mounted) setState(() {});
   }
 
   Future<void> _confirmDelete(Course course) async {
@@ -68,15 +77,14 @@ class _CourseListScreenState extends State<CourseListScreen> {
     if (confirmed != true || !mounted) return;
 
     final controller = context.read<CourseController>();
-    final success = await controller.deleteCourse(course.id);
+    final success = await controller.deleteCourse(course);
 
     if (!mounted) return;
 
     if (success) {
-      setState(() {});
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Course deleted')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Course deleted')));
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -95,7 +103,10 @@ class _CourseListScreenState extends State<CourseListScreen> {
       appBar: AppBar(
         backgroundColor: Theme.of(context).primaryColor,
         foregroundColor: Colors.white,
-        title: const Text('My Courses', style: TextStyle(fontWeight: FontWeight.w600)),
+        title: const Text(
+          'My Courses',
+          style: TextStyle(fontWeight: FontWeight.w600),
+        ),
       ),
       floatingActionButton: FloatingActionButton(
         onPressed: _openAdd,
@@ -105,44 +116,148 @@ class _CourseListScreenState extends State<CourseListScreen> {
       ),
       body: Consumer<CourseController>(
         builder: (context, controller, _) {
-          if (controller.state == CourseState.loading && controller.courses.isEmpty) {
+          if (controller.state == CourseState.loading &&
+              controller.courses.isEmpty) {
             return const Center(child: CircularProgressIndicator());
           }
 
-          if (controller.state == CourseState.error && controller.courses.isEmpty) {
+          if (controller.state == CourseState.error &&
+              controller.courses.isEmpty) {
             return _ErrorBanner(
               message: controller.errorMessage ?? 'Something went wrong',
               onRetry: () => controller.loadCourses(),
             );
           }
 
+          final courses = controller.filteredCourses;
+
           return Column(
             children: [
               if (controller.isLoading)
                 LinearProgressIndicator(
                   color: Theme.of(context).primaryColor,
-                  backgroundColor: Theme.of(context).primaryColor.withValues(alpha: 0.2),
+                  backgroundColor: Theme.of(
+                    context,
+                  ).primaryColor.withValues(alpha: 0.2),
                 ),
+              if (controller.statusMessage != null)
+                _StatusBanner(
+                  message: controller.statusMessage!,
+                  isError: false,
+                ),
+              if (controller.state == CourseState.error &&
+                  controller.errorMessage != null)
+                _StatusBanner(message: controller.errorMessage!, isError: true),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                child: TextField(
+                  controller: _searchController,
+                  onChanged: controller.setSearchQuery,
+                  textInputAction: TextInputAction.search,
+                  decoration: InputDecoration(
+                    hintText: 'Search courses',
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: controller.hasSearchQuery
+                        ? IconButton(
+                            icon: const Icon(Icons.close),
+                            tooltip: 'Clear search',
+                            onPressed: () {
+                              _searchController.clear();
+                              controller.clearSearch();
+                            },
+                          )
+                        : null,
+                    filled: true,
+                    fillColor: Colors.white,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: Colors.grey.shade300),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: Colors.grey.shade300),
+                    ),
+                  ),
+                ),
+              ),
               Expanded(
-                child: controller.courses.isEmpty
-                    ? const _EmptyState()
-                    : ListView.builder(
-                        padding: const EdgeInsets.all(16),
-                        itemCount: controller.courses.length,
-                        itemBuilder: (context, index) {
-                          final course = controller.courses[index];
-                          return _CourseCard(
-                            course: course,
-                            color: _courseColor(course),
-                            onEdit: () => _openEdit(course),
-                            onDelete: () => _confirmDelete(course),
-                          );
-                        },
-                      ),
+                child: RefreshIndicator(
+                  onRefresh: () => controller.loadCourses(showLoader: false),
+                  child: courses.isEmpty
+                      ? ListView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          children: [
+                            SizedBox(
+                              height: MediaQuery.sizeOf(context).height * 0.16,
+                            ),
+                            _EmptyState(
+                              title: controller.hasSearchQuery
+                                  ? 'No matching courses'
+                                  : 'No courses yet',
+                              subtitle: controller.hasSearchQuery
+                                  ? 'Try another title, description, user, or course ID'
+                                  : 'Pull down to refresh or tap + to add one',
+                            ),
+                          ],
+                        )
+                      : ListView.builder(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                          itemCount: courses.length,
+                          itemBuilder: (context, index) {
+                            final course = courses[index];
+                            return _CourseCard(
+                              course: course,
+                              color: _courseColor(course),
+                              onEdit: () => _openEdit(course),
+                              onDelete: () => _confirmDelete(course),
+                            );
+                          },
+                        ),
+                ),
               ),
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+class _StatusBanner extends StatelessWidget {
+  final String message;
+  final bool isError;
+
+  const _StatusBanner({required this.message, required this.isError});
+
+  @override
+  Widget build(BuildContext context) {
+    final color = isError ? Colors.red : Colors.blue;
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: color.shade50,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: color.shade100),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            isError ? Icons.error_outline : Icons.cloud_off_outlined,
+            size: 18,
+            color: color.shade700,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(fontSize: 12, color: color.shade800),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -219,7 +334,10 @@ class _CourseCard extends StatelessWidget {
                 children: [
                   Text(
                     course.title,
-                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -242,12 +360,20 @@ class _CourseCard extends StatelessWidget {
           Column(
             children: [
               IconButton(
-                icon: Icon(Icons.edit_outlined, size: 20, color: Colors.grey.shade600),
+                icon: Icon(
+                  Icons.edit_outlined,
+                  size: 20,
+                  color: Colors.grey.shade600,
+                ),
                 onPressed: onEdit,
                 tooltip: 'Edit',
               ),
               IconButton(
-                icon: Icon(Icons.delete_outline, size: 20, color: Colors.red.shade400),
+                icon: Icon(
+                  Icons.delete_outline,
+                  size: 20,
+                  color: Colors.red.shade400,
+                ),
                 onPressed: onDelete,
                 tooltip: 'Delete',
               ),
@@ -305,7 +431,10 @@ class _ErrorBanner extends StatelessWidget {
 }
 
 class _EmptyState extends StatelessWidget {
-  const _EmptyState();
+  final String title;
+  final String subtitle;
+
+  const _EmptyState({required this.title, required this.subtitle});
 
   @override
   Widget build(BuildContext context) {
@@ -313,16 +442,21 @@ class _EmptyState extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(Icons.library_books_outlined, size: 72, color: Colors.grey.shade300),
+          Icon(
+            Icons.library_books_outlined,
+            size: 72,
+            color: Colors.grey.shade300,
+          ),
           const SizedBox(height: 16),
           Text(
-            'No courses yet',
+            title,
             style: TextStyle(fontSize: 18, color: Colors.grey.shade500),
           ),
           const SizedBox(height: 8),
           Text(
-            'Tap + to add your first course',
+            subtitle,
             style: TextStyle(color: Colors.grey.shade400),
+            textAlign: TextAlign.center,
           ),
         ],
       ),
